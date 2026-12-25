@@ -100,6 +100,8 @@ module.exports = async (req, res) => {
   const session = signValue(
     {
       v: 1,
+      typ: "session",
+      method: "oidc",
       sub: claims.sub,
       acr: claims.acr || "",
       amr: claims.amr || [],

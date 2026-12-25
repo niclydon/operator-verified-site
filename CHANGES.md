@@ -25,6 +25,14 @@ signed cookie on the visitor's own browser. New endpoints:
 and `/api/auth/logout` learn the new session kind (`?forget=1` drops
 the saved World session). The OIDC endpoints stay built and dark.
 
+Known limits, stated plainly. With no server storage the site cannot
+reject a reused session nullifier itself; a replay needs both the
+captured result and that browser's HttpOnly flow cookie, inside the
+five-minute RP signature window. And like any QR or link sign-in, a
+visitor who completes a proof from a link someone else sent them signs
+that other browser in; World App shows "Sign in to operatorverified.org"
+as the cue.
+
 Not yet exercised with a real World App proof. Open questions for the
 first live run: whether World App includes the signal hash in session
 proofs (the site requires it and fails closed without it), and what
