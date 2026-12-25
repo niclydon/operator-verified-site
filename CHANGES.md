@@ -4,6 +4,33 @@ Chronological record of landed changes to this repository. The
 long-form record lives in `docs/narrative/`; entries here point
 at it.
 
+## 2026-12-25 — Sign in with World ID on IDKit session proofs
+
+The account page's sign-in now runs on IDKit, on the same World RP as
+the /verify/ check, instead of waiting on an OIDC client registration
+at the World IdP portal, which is not yet available to the program.
+IDKit needs no app review for a site like this one.
+
+The first sign-in in a browser is one uniqueness proof of human under
+the `operator-verified-signin` action with `session_id: "create"`;
+later sign-ins in that browser prove the saved World ID session with a
+fresh RP signature and no action, as World documents at
+https://docs.world.org/world-id/idkit/session-proofs. Every attempt is
+bound to the browser that started it by a random signal held in a
+signed, HttpOnly flow cookie, and only World's confirmation creates a
+session. Nothing is stored server side: the account key is an HMAC of
+the enrollment nullifier and rides, with the World session_id, in a
+signed cookie on the visitor's own browser. New endpoints:
+`/api/auth/idkit/start` and `/api/auth/idkit/finish`; `/api/auth/me`
+and `/api/auth/logout` learn the new session kind (`?forget=1` drops
+the saved World session). The OIDC endpoints stay built and dark.
+
+Not yet exercised with a real World App proof. Open questions for the
+first live run: whether World App includes the signal hash in session
+proofs (the site requires it and fails closed without it), and what
+World's verify endpoint answers when an already-enrolled World ID
+starts a new session from a second browser.
+
 ## 2026-11-09 — Devlog post 3: the standing path's first publication
 
 Devlog post 3, "The standing path: approved before, sealed
