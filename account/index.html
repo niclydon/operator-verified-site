@@ -81,20 +81,26 @@
     <h3 style="margin-top:0">Checking…</h3>
     <p>Reading this browser's session with this site.</p>
   </div>
+  <div id="ovs-panel" hidden>
+    <div id="ovs-qr-wrap" hidden>
+      <p><img id="ovs-qr" width="264" height="264" alt="QR code for signing in with World App"></p>
+      <p><a id="ovs-open" href="#">Open in World App</a> — on the device that holds your World App.</p>
+    </div>
+    <p id="ovs-log" role="status"></p>
+  </div>
   <h3 style="margin-top:26px">What a sign-in here does and does not show</h3>
-  <p>Signing in asks World ID — the issuer at auth.world.org — to confirm the
-  account behind this browser session. This site receives a signed token with
-  the account's authentication class and the time the authentication happened.
-  It receives no name, no email, and no raw World identifier; the one
-  identifier in the token is pairwise, minted for this site alone, and it is
-  kept in the session, never displayed or published.</p>
-  <p>An authentication class of Orb means the account was verified as a unique
-  human at an Orb, which is the claim this program stands for. It is an
-  account's verified status, not a fresh presence proof for this visit: an
-  existing World ID session can issue a new sign-in token without a new proof,
-  so this page shows the authentication time World ID reports alongside the
-  status, and the age of the authentication is part of what is displayed, not
-  something rounded off.</p>
+  <p>Signing in asks World App for a World ID proof of human, made for this
+  site. The site sends that proof to World, and only World's confirmation
+  creates a session. The site receives no name, no email, and no raw World
+  identifier. The first sign-in in a browser is a uniqueness proof, which also
+  starts a World ID session for this site; later sign-ins in the same browser
+  prove that session again. The account key is derived from the proof,
+  pairwise to this site, and kept in a signed cookie on your browser, never
+  displayed or published. Nothing about you is stored on the site's side.</p>
+  <p>A sign-in here shows that the person who completed it in World App holds
+  a credential verified as one unique human. It is a proof made for this
+  visit, at the time shown below. It does not show who that person is, and it
+  does not prove they wrote anything or control any agent.</p>
 </section>
 <script>
 (function(){
@@ -118,22 +124,54 @@
     if (!epoch) return 'not reported';
     return new Date(epoch * 1000).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'});
   }
+  function loadSignin(fresh) {
+    var panel = document.getElementById('ovs-panel');
+    if (panel) panel.hidden = false;
+    if (window.OVSignin) { window.OVSignin.start({fresh: fresh}); return; }
+    var sc = document.createElement('script');
+    sc.src = '../assets/signin-client.js';
+    sc.onload = function(){ if (window.OVSignin) window.OVSignin.start({fresh: fresh}); };
+    sc.onerror = function(){ var l = document.getElementById('ovs-log'); if (l) l.textContent = 'The sign-in could not load. Reload to try again.'; };
+    document.head.appendChild(sc);
+  }
+  function wire() {
+    document.querySelectorAll('[data-ovs-start]').forEach(function(b){
+      b.addEventListener('click', function(){ loadSignin(b.getAttribute('data-ovs-start') === 'fresh'); });
+    });
+  }
   function render(data) {
     if (!data.enabled) {
       statusEl.innerHTML = '<h3 style="margin-top:0">Not enabled yet</h3>' +
-        '<p>Sign-in with World ID is built into this site but is not switched on: ' +
-        'the client registration it depends on is still being completed. Nothing ' +
-        'on this page can sign you in today.</p>';
+        '<p>Sign-in with World ID is built into this site but is not switched on. ' +
+        'Nothing on this page can sign you in today.</p>';
       return;
     }
     if (!data.signed_in) {
-      statusEl.innerHTML = '<h3 style="margin-top:0">Not signed in</h3>' +
-        '<p>This browser has no session with this site.</p>' +
-        '<p><a class="btn" href="/api/auth/login">Sign in with World ID</a></p>';
+      if (data.idkit) {
+        statusEl.innerHTML = '<h3 style="margin-top:0">Not signed in</h3>' +
+          '<p>This browser has no session with this site.' +
+          (data.returning ? ' It has signed in here before, so World App will be asked to prove that same session.' : '') + '</p>' +
+          '<p><button class="btn" data-ovs-start="auto">Sign in with World ID</button>' +
+          (data.returning ? ' <button class="btn ghost" data-ovs-start="fresh">Start over with a fresh proof</button>' : '') + '</p>';
+        wire();
+      } else {
+        statusEl.innerHTML = '<h3 style="margin-top:0">Not signed in</h3>' +
+          '<p>This browser has no session with this site.</p>' +
+          '<p><a class="btn" href="/api/auth/login">Sign in with World ID</a></p>';
+      }
       return;
     }
-    var heading, sentence;
-    if (data.acr === 'https://world.org/oidc/acr/orb') {
+    var heading, sentence, timeLine;
+    if (data.method === 'idkit' && data.acr === 'idkit:proof_of_human') {
+      heading = 'Signed in — verified as a unique human';
+      sentence = 'World confirmed a World ID proof of human for this sign-in: the person who ' +
+        'completed it in World App holds a credential verified as one unique human. ' +
+        (data.amr && data.amr[0] === 'idkit-session'
+          ? 'This browser proved the World ID session it started at its first sign-in here.'
+          : 'This was this browser\u2019s first sign-in here, a uniqueness proof that also started a World ID session for this site.') +
+        (data.presence ? ' World App also completed a user-presence check.' : '');
+      timeLine = '<p>The proof was made for this site at <strong>' + fmt(data.auth_time) + '</strong>.</p>';
+    } else if (data.acr === 'https://world.org/oidc/acr/orb') {
       heading = 'Signed in — Orb-verified';
       sentence = 'World ID reports the account behind this session as Orb-verified: ' +
         'the operator was verified as a unique human at an Orb.';
@@ -151,14 +189,18 @@
       sentence = 'World ID did not report an authentication class this page recognizes, ' +
         'so no verified status is claimed for this session.';
     }
+    if (!timeLine) {
+      timeLine = '<p>World ID reports the authentication itself happened at <strong>' + fmt(data.auth_time) + '</strong>. ' +
+        'If that time predates this visit, an existing World ID session issued this sign-in ' +
+        'without a new proof; the status above is the account\u2019s verified status, not a fresh ' +
+        'presence proof for this visit.</p>';
+    }
     statusEl.innerHTML = '<h3 style="margin-top:0">' + heading + '</h3>' +
-      '<p>' + sentence + '</p>' +
-      '<p>World ID reports the authentication itself happened at <strong>' + fmt(data.auth_time) + '</strong>. ' +
-      'If that time predates this visit, an existing World ID session issued this sign-in ' +
-      'without a new proof; the status above is the account’s verified status, not a fresh ' +
-      'presence proof for this visit.</p>' +
-      '<p><a class="btn ghost" href="/api/auth/logout">Sign out of this site</a></p>' +
-      '<p style="margin-top:10px">Signing out ends the session on this site only; it does not sign you out of World ID.</p>';
+      '<p>' + sentence + '</p>' + timeLine +
+      '<p><a class="btn ghost" href="/api/auth/logout">Sign out of this site</a>' +
+      (data.method === 'idkit' ? ' <a class="btn ghost" href="/api/auth/logout?forget=1">Sign out and forget this browser</a>' : '') + '</p>' +
+      '<p style="margin-top:10px">Signing out ends the session on this site only; it does not sign you out of World ID.' +
+      (data.method === 'idkit' ? ' Forgetting this browser also drops its saved World ID session, so the next sign-in here starts with a fresh proof.' : '') + '</p>';
   }
   fetch('/api/auth/me', {headers: {'Accept': 'application/json'}})
     .then(function(r){ return r.json(); })
