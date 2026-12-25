@@ -57,8 +57,8 @@ module.exports = async (req, res) => {
     sendJson(res, 200, { signed_in: false, error: "portal_rejected", mode: flow.mode });
     return;
   }
-  const presence = result.user_presence_completed === true ||
-    outcome.body?.user_presence_completed === true;
+  // Only World's own answer counts; the browser's JSON could say anything.
+  const presence = outcome.body?.user_presence_completed === true;
   const cookies = [clearFlow];
   if (flow.mode === "create") {
     const sub = signin.accountKey(cfg, result.responses[0].nullifier);

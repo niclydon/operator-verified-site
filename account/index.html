@@ -198,7 +198,7 @@
     statusEl.innerHTML = '<h3 style="margin-top:0">' + heading + '</h3>' +
       '<p>' + sentence + '</p>' + timeLine +
       '<p><a class="btn ghost" href="/api/auth/logout">Sign out of this site</a>' +
-      (data.method === 'idkit' ? ' <a class="btn ghost" href="/api/auth/logout?forget=1">Sign out and forget this browser</a>' : '') + '</p>' +
+      (data.method === 'idkit' ? ' <form method="post" action="/api/auth/logout?forget=1" style="display:inline"><button class="btn ghost" type="submit">Sign out and forget this browser</button></form>' : '') + '</p>' +
       '<p style="margin-top:10px">Signing out ends the session on this site only; it does not sign you out of World ID.' +
       (data.method === 'idkit' ? ' Forgetting this browser also drops its saved World ID session, so the next sign-in here starts with a fresh proof.' : '') + '</p>';
   }

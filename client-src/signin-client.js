@@ -100,9 +100,7 @@ async function start(options) {
       window.location.reload();
       return;
     }
-    if (verdict.error === "portal_rejected" && verdict.mode === "create") {
-      setStatus("World did not accept this sign-in. If this World ID has signed in here before from another browser, sign in from that browser.");
-    } else if (verdict.error === "portal_rejected") {
+    if (verdict.error === "portal_rejected") {
       setStatus("World did not accept this sign-in. You can try again, or start over with a fresh proof.");
     } else {
       setStatus("We could not confirm the sign-in. No session was created.");

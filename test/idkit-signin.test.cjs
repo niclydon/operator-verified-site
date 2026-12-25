@@ -189,7 +189,7 @@ test("first sign-in: create, verify with World, session and saved World session"
 });
 
 test("returning sign-in proves the saved session and keeps the same account key", async () => {
-  const world = signin.signValue({ v: 1, sid: SID, sub: "acct-1", iat: 1, exp: 4102444800 }, signin.sessionKey());
+  const world = signin.signValue({ v: 1, typ: "world", sid: SID, sub: "acct-1", iat: 1, exp: 4102444800 }, signin.sessionKey());
   let res = response();
   await start(request({ body: {}, cookies: { [signin.WORLD_COOKIE]: world } }), res);
   assert.equal(res.body.mode, "prove");
@@ -237,7 +237,7 @@ test("finish refuses a result from another attempt, World rejections and a missi
   await finish(request({ body: { result: createResult(signal) } }), res);
   assert.equal(res.body.error, "no_attempt");
 
-  const forged = signin.signValue({ v: 1, mode: "create", signal, exp: 4102444800 }, "x".repeat(64));
+  const forged = signin.signValue({ v: 1, typ: "flow", mode: "create", signal, exp: 4102444800 }, "x".repeat(64));
   res = response();
   await finish(request({ body: { result: createResult(signal) }, cookies: { [signin.FLOW_COOKIE]: forged } }), res);
   assert.equal(res.body.error, "no_attempt");
@@ -252,6 +252,62 @@ test("sign out clears the session, and forget also clears the saved World sessio
   res = response();
   await logout(request({ method: "GET", url: "/api/auth/logout?forget=1" }), res);
   set = setCookies(res);
+  assert.equal(set[signin.WORLD_COOKIE], undefined, "forget is POST only");
+  res = response();
+  await logout(request({ method: "POST", url: "/api/auth/logout?forget=1", headers: { "sec-fetch-site": "cross-site" } }), res);
+  assert.equal(setCookies(res)[signin.WORLD_COOKIE], undefined, "forget refuses cross-site");
+  res = response();
+  await logout(request({ method: "POST", url: "/api/auth/logout?forget=1", headers: { "sec-fetch-site": "same-origin" } }), res);
+  set = setCookies(res);
   assert.equal(set.ov_session, "");
   assert.equal(set[signin.WORLD_COOKIE], "");
+});
+
+test("a flow or saved World session cookie never counts as a session", async () => {
+  let res = response();
+  await start(request({ body: {} }), res);
+  const flowCookie = setCookies(res)[signin.FLOW_COOKIE];
+  const world = signin.signValue({ v: 1, typ: "world", sid: SID, sub: "acct-1", iat: 1, exp: 4102444800 }, signin.sessionKey());
+  for (const fake of [flowCookie, world]) {
+    res = response();
+    await me(request({ method: "GET", cookies: { ov_session: fake } }), res);
+    assert.equal(res.body.signed_in, false);
+  }
+  const session = signin.signValue({ v: 1, typ: "session", method: "idkit", sub: "x", exp: 4102444800 }, signin.sessionKey());
+  res = response();
+  await start(request({ body: {}, cookies: { [signin.WORLD_COOKIE]: session } }), res);
+  assert.equal(res.body.mode, "create", "a session cookie is not a saved World session");
+  res = response();
+  await finish(request({ body: { result: createResult("whatever-signal-123456") }, cookies: { [signin.FLOW_COOKIE]: world } }), res);
+  assert.equal(res.body.error, "no_attempt");
+});
+
+test("the presence claim comes from World, not from the browser", async () => {
+  let res = response();
+  await start(request({ body: {} }), res);
+  const flowCookie = setCookies(res)[signin.FLOW_COOKIE];
+  mockWorld(worldOk);
+  const result = { ...createResult(res.body.signal), user_presence_completed: true };
+  res = response();
+  await finish(request({ body: { result }, cookies: { [signin.FLOW_COOKIE]: flowCookie } }), res);
+  const s1 = require("../api/_lib/worldid").verifyValue(setCookies(res).ov_session, signin.sessionKey());
+  assert.equal(s1.presence, false);
+
+  res = response();
+  await start(request({ body: {} }), res);
+  const flow2 = setCookies(res)[signin.FLOW_COOKIE];
+  const signal2 = res.body.signal;
+  mockWorld({ ...worldOk, user_presence_completed: true });
+  res = response();
+  await finish(request({ body: { result: createResult(signal2) }, cookies: { [signin.FLOW_COOKIE]: flow2 } }), res);
+  const s2 = require("../api/_lib/worldid").verifyValue(setCookies(res).ov_session, signin.sessionKey());
+  assert.equal(s2.presence, true);
+});
+
+test("the account key does not depend on SESSION_SECRET", () => {
+  const before = signin.accountKey(signin.config(), NULLIFIER);
+  process.env.SESSION_SECRET = "s".repeat(40);
+  const after = signin.accountKey(signin.config(), NULLIFIER);
+  delete process.env.SESSION_SECRET;
+  assert.equal(before, after);
 });

@@ -41,7 +41,7 @@ const FLOW_COOKIE = "ov_idkit_flow";
 const WORLD_COOKIE = "ov_world";
 const FLOW_TTL_SECONDS = 6 * 60;
 const WORLD_TTL_SECONDS = 180 * 24 * 60 * 60;
-const SESSION_ID_RE = /^session_[0-9a-fA-F]{16,256}$/;
+const SESSION_ID_RE = /^session_[0-9a-fA-F]{8,1024}$/;
 
 // Cookie signing key. An explicit SESSION_SECRET wins (it is what the
 // OIDC path uses). Otherwise a key is derived from the RP signing key
@@ -148,30 +148,34 @@ function isVerifiedSignin(outcome, result, flow) {
 // Account key: pairwise to this site's RP and the sign-in action already
 // (World derives the nullifier from identity, RP and action), and then
 // keyed again so the raw nullifier never sits in a cookie.
+// Its own key, so setting or rotating SESSION_SECRET never changes it;
+// only a new RP signing key would.
 function accountKey(cfg, nullifier) {
   const n = fieldValue(nullifier);
-  return crypto.createHmac("sha256", cfg.sessionKey)
+  const key = crypto.createHmac("sha256", Buffer.from(cfg.signingKey, "utf8"))
+    .update("operator-verified/account-key/v1").digest();
+  return crypto.createHmac("sha256", key)
     .update("operator-verified/account/v1:" + n.toString(16))
     .digest("base64url");
 }
 
 function readFlow(req, cfg) {
   const flow = verifyValue(parseCookies(req)[FLOW_COOKIE], cfg.sessionKey);
-  if (!flow || flow.v !== 1 || (flow.mode !== "create" && flow.mode !== "prove")) return null;
+  if (!flow || flow.v !== 1 || flow.typ !== "flow" || (flow.mode !== "create" && flow.mode !== "prove")) return null;
   if (typeof flow.signal !== "string" || flow.signal.length < 16) return null;
   return flow;
 }
 
 function readWorld(req, cfg) {
   const w = verifyValue(parseCookies(req)[WORLD_COOKIE], cfg.sessionKey);
-  if (!w || w.v !== 1 || typeof w.sid !== "string" || !SESSION_ID_RE.test(w.sid)) return null;
+  if (!w || w.v !== 1 || w.typ !== "world" || typeof w.sid !== "string" || !SESSION_ID_RE.test(w.sid)) return null;
   if (typeof w.sub !== "string" || !w.sub) return null;
   return w;
 }
 
 function newFlow(mode, sid) {
   const now = Math.floor(Date.now() / 1000);
-  const flow = { v: 1, mode, signal: randomToken(24), exp: now + FLOW_TTL_SECONDS };
+  const flow = { v: 1, typ: "flow", mode, signal: randomToken(24), exp: now + FLOW_TTL_SECONDS };
   if (sid) flow.sid = sid;
   return flow;
 }
@@ -180,6 +184,7 @@ function sessionCookie(cfg, { sub, mode, presence }) {
   const now = Math.floor(Date.now() / 1000);
   const value = signValue({
     v: 1,
+    typ: "session",
     method: "idkit",
     sub,
     acr: "idkit:proof_of_human",
@@ -194,8 +199,14 @@ function sessionCookie(cfg, { sub, mode, presence }) {
 
 function worldCookie(cfg, { sid, sub }) {
   const now = Math.floor(Date.now() / 1000);
-  const value = signValue({ v: 1, sid, sub, iat: now, exp: now + WORLD_TTL_SECONDS }, cfg.sessionKey);
+  const value = signValue({ v: 1, typ: "world", sid, sub, iat: now, exp: now + WORLD_TTL_SECONDS }, cfg.sessionKey);
   return cookieHeader(WORLD_COOKIE, value, WORLD_TTL_SECONDS);
+}
+
+// Every signed cookie carries a typ, and a reader accepts only its own,
+// so a flow or ov_world value can never stand in for a session.
+function isSession(payload) {
+  return Boolean(payload) && payload.v === 1 && payload.typ === "session";
 }
 
 // Same-origin guard for the POST endpoints, on top of SameSite=Lax.
@@ -230,6 +241,7 @@ module.exports = {
   sessionCookie,
   worldCookie,
   sameOrigin,
+  isSession,
   signValue,
   clearCookieHeader,
   cookieHeader,

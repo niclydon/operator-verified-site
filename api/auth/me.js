@@ -22,7 +22,7 @@ module.exports = async (req, res) => {
   const key = idk.enabled ? idk.sessionKey : oidc.sessionSecret;
   const returning = idk.enabled && Boolean(signin.readWorld(req, idk));
   const session = verifyValue(parseCookies(req)[SESSION_COOKIE], key);
-  if (!session || session.v !== 1) {
+  if (!signin.isSession(session)) {
     res.end(JSON.stringify({ ...base, signed_in: false, returning }));
     return;
   }
